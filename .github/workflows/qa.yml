@@ -1,0 +1,11 @@
+name: qa
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: README exists and is not empty
+        run: test -s README.md
