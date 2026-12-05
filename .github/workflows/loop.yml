@@ -1,0 +1,45 @@
+name: loop
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  loop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the suite
+        id: suite
+        continue-on-error: true
+        run: node tests/cancel-rule.test.js
+      - name: Stop and report
+        if: steps.suite.outcome == 'failure'
+        env:
+          JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          RULE: BR-CANCEL-24
+        run: |
+          echo "Suite red on $RULE - stop and report"
+          JQL="project=PP AND issuetype=Bug AND summary~\"$RULE\" AND statusCategory!=Done"
+          FOUND=$(curl -s -u "$JIRA_EMAIL:$JIRA_API_TOKEN" -G "$JIRA_BASE_URL/rest/api/3/search/jql" \
+            --data-urlencode "jql=$JQL" --data-urlencode "maxResults=1" \
+            | python3 -c "import sys,json; print(len(json.load(sys.stdin).get('issues',[])))")
+          if [ "$FOUND" = "0" ]; then
+            python3 - "$RULE" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" <<'PY' > defect.json
+          import json, sys
+          rule, runurl = sys.argv[1], sys.argv[2]
+          print(json.dumps({"fields": {
+            "project": {"key": "PP"},
+            "summary": rule + ": app allows cancel inside 24 hours",
+            "description": {"type": "doc", "version": 1, "content": [
+              {"type": "paragraph", "content": [{"type": "text", "text": "Expected: cancel refused inside 24 hours (" + rule + "). Actual: cancel allowed 12h before the visit."}]},
+              {"type": "paragraph", "content": [{"type": "text", "text": "Evidence: suite red in CI run " + runurl}]}
+            ]},
+            "issuetype": {"name": "Bug"}}}))
+          PY
+            curl -s -o /dev/null -w '%{http_code}\n' -u "$JIRA_EMAIL:$JIRA_API_TOKEN" \
+              -H 'Content-Type: application/json' -d @defect.json "$JIRA_BASE_URL/rest/api/3/issue"
+          else
+            echo "Open bug for $RULE already exists - not filing a duplicate"
+          fi
+          exit 1
