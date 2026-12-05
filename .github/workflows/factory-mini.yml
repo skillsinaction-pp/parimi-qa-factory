@@ -1,0 +1,35 @@
+name: mini-factory
+on:
+  workflow_dispatch:
+    inputs:
+      ticket:
+        description: Jira ticket key
+        required: true
+        default: PP-1
+
+concurrency:
+  group: mini-${{ github.event.inputs.ticket }}
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
+      JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Claim the ticket
+        run: node lock.mjs lock "${{ github.event.inputs.ticket }}"
+      - name: Work
+        run: |
+          echo "mini factory working on ${{ github.event.inputs.ticket }}"
+          sleep 75
+      - name: Release the ticket
+        if: always()
+        run: node lock.mjs unlock "${{ github.event.inputs.ticket }}"
