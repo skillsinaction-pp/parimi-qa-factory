@@ -7,10 +7,6 @@ on:
         required: true
         default: PP-8
 
-concurrency:
-  group: factory-${{ github.event.inputs.ticket }}
-  cancel-in-progress: false
-
 permissions:
   contents: write
   pull-requests: write
@@ -31,26 +27,33 @@ jobs:
         with:
           node-version: 22
       - name: Claim the ticket
-        run: node lock.mjs lock "$KEY"
+        run: |
+          OUT=$(node lock.mjs lock "$KEY"); echo "$OUT"
+          if echo "$OUT" | grep -q '"locked":true'; then echo "CLAIMED=yes" >> "$GITHUB_ENV"; else echo "Ticket $KEY is locked by another run. Nothing done."; fi
       - name: Read the ticket
+        if: env.CLAIMED == 'yes'
         run: mkdir -p work heals && python3 factory/ticket.py "$KEY" | tee work/ticket.txt
       - name: Sign in Codex
+        if: env.CLAIMED == 'yes'
         env:
           CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
         run: |
           npm install -g @openai/codex
           mkdir -p ~/.codex && umask 077 && printf '%s' "$CODEX_AUTH_JSON" > ~/.codex/auth.json
       - name: Plan
+        if: env.CLAIMED == 'yes'
         run: |
           codex exec --dangerously-bypass-approvals-and-sandbox \
             "Read work/ticket.txt and factory/business-rules.md. Write a short test plan to factory/plans/$KEY.md: the business rule, then a numbered list of 1 to 3 test cases for that ticket rule only, with input and expected result. Ignore other rules in the rules file. Change no other file."
       - name: Generate
+        if: env.CLAIMED == 'yes'
         run: |
           TEST="tests/$(echo "$KEY" | tr 'A-Z' 'a-z').test.js"
           echo "TEST=$TEST" >> "$GITHUB_ENV"
           codex exec --dangerously-bypass-approvals-and-sandbox \
             "Read factory/plans/$KEY.md, app/booking.js and tests/cancel-rule.test.js. Write $TEST in the same plain-node style: only the plan cases, one check each, each failing with process.exit(1) and a message that names the rule. Change no other file."
       - name: Run and heal (cap 3)
+        if: env.CLAIMED == 'yes'
         run: |
           set +e
           ROUND=0; HEALED=none
@@ -67,7 +70,7 @@ jobs:
           done
           echo "RESULT=green" >> "$GITHUB_ENV"; echo "HEALED=$HEALED" >> "$GITHUB_ENV"
       - name: Open the pull request
-        if: env.RESULT == 'green'
+        if: env.CLAIMED == 'yes' && env.RESULT == 'green'
         run: |
           B="factory/$(echo "$KEY" | tr 'A-Z' 'a-z')"
           git config user.name "factory-bot"; git config user.email "factory-bot@users.noreply.github.com"
@@ -88,7 +91,7 @@ jobs:
           gh label create agent-done --color 0e8a16 2>/dev/null || true
           gh pr create --base main --head "$B" --title "$KEY factory run" --body-file work/pr.md --label agent-done | tee work/pr.url
       - name: Write back to Jira
-        if: always()
+        if: always() && env.CLAIMED == 'yes'
         run: |
           PRURL=$(cat work/pr.url 2>/dev/null || echo "no pull request ($RESULT)")
           python3 - "$KEY" "$RESULT" "$PRURL" <<'PY'
@@ -105,5 +108,5 @@ jobs:
               call(f"/issue/{key}", "PUT", {"update": {"labels": [{"add": "agent-done"}]}})
           PY
       - name: Release the ticket
-        if: always()
+        if: always() && env.CLAIMED == 'yes'
         run: node lock.mjs unlock "$KEY"
