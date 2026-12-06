@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Booking</title></head>
+<body>
+  <h1>Your booking</h1>
+  <label for="hours">Hours before the visit</label>
+  <input id="hours" type="number" value="48">
+  <button id="go" type="button">Cancel booking</button>
+  <p id="result" role="status"></p>
+  <script>var module = { exports: {} };</script>
+  <script src="booking.js"></script>
+  <script>
+    var cancel = module.exports.cancel;
+    document.getElementById('go').addEventListener('click', function () {
+      var r = cancel(Number(document.getElementById('hours').value));
+      document.getElementById('result').textContent =
+        r.cancelled ? 'Booking cancelled (' + r.hoursBeforeVisit + ' hours before the visit)' : 'Cancellation refused';
+    });
+  </script>
+</body>
+</html>

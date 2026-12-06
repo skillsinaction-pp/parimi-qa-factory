@@ -1,0 +1,123 @@
+name: factory-playwright
+on:
+  workflow_dispatch:
+    inputs:
+      ticket:
+        description: Jira ticket key
+        required: true
+        default: PP-9
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      KEY: ${{ github.event.inputs.ticket }}
+      JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
+      JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Claim the ticket
+        run: |
+          OUT=$(node lock.mjs lock "$KEY"); echo "$OUT"
+          if echo "$OUT" | grep -q '"locked":true'; then echo "CLAIMED=yes" >> "$GITHUB_ENV"; else echo "Ticket $KEY is locked by another run. Nothing done."; fi
+      - name: Read the ticket
+        if: env.CLAIMED == 'yes'
+        run: mkdir -p work heals && python3 factory/ticket.py "$KEY" | tee work/ticket.txt
+      - name: Sign in Codex
+        if: env.CLAIMED == 'yes'
+        env:
+          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+        run: |
+          npm install -g @openai/codex
+          mkdir -p ~/.codex && umask 077 && printf '%s' "$CODEX_AUTH_JSON" > ~/.codex/auth.json
+      - name: Plan
+        if: env.CLAIMED == 'yes'
+        run: |
+          codex exec --dangerously-bypass-approvals-and-sandbox \
+            "Read work/ticket.txt and factory/business-rules.md. Write a short test plan to factory/plans/$KEY.md: the business rule, then a numbered list of 1 to 3 test cases for that ticket rule only, with input and expected result. Ignore other rules in the rules file. Change no other file."
+      - name: Generate
+        if: env.CLAIMED == 'yes'
+        run: |
+          TEST="tests/e2e/$(echo "$KEY" | tr 'A-Z' 'a-z').spec.js"
+          echo "TEST=$TEST" >> "$GITHUB_ENV"
+          codex exec --dangerously-bypass-approvals-and-sandbox \
+            "Read factory/plans/$KEY.md, app/cancel.html and tests/e2e/cancel-example.spec.js. Write $TEST as a Playwright test (@playwright/test, same style as the example): open the page from file://, use getByRole or getByLabel locators, one test per plan case, each with an expect() assertion and a message that names the rule. Change no other file."
+      - name: Run and heal (cap 3)
+        if: env.CLAIMED == 'yes'
+        run: |
+          set +e
+          ROUND=0; HEALED=none
+          until npx playwright test "$TEST"; do
+            ROUND=$((ROUND+1))
+            if [ $ROUND -gt 3 ]; then echo "RED after 3 heals" ; echo "RESULT=red" >> "$GITHUB_ENV"; exit 0; fi
+            cp "$TEST" work/before.spec.js
+            codex exec --dangerously-bypass-approvals-and-sandbox \
+              "The test $TEST fails. Follow factory/healer-rules.md. Fix only the test file, then stop."
+            git diff --no-index --unified=3 work/before.spec.js "$TEST" > "heals/$KEY-round$ROUND.diff"
+            cat "heals/$KEY-round$ROUND.diff"
+            if ! factory/heal-guard.sh "$TEST" work/before.spec.js; then cp work/before.spec.js "$TEST"; echo "RESULT=guard" >> "$GITHUB_ENV"; exit 0; fi
+            HEALED=$ROUND
+          done
+          echo "RESULT=green" >> "$GITHUB_ENV"; echo "HEALED=$HEALED" >> "$GITHUB_ENV"
+      - name: Keep the Playwright report
+        if: always() && env.CLAIMED == 'yes'
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          if-no-files-found: ignore
+      - name: Open the pull request
+        if: env.CLAIMED == 'yes' && env.RESULT == 'green'
+        run: |
+          B="factory/$(echo "$KEY" | tr 'A-Z' 'a-z')"
+          git config user.name "factory-bot"; git config user.email "factory-bot@users.noreply.github.com"
+          git checkout -b "$B"
+          rm -f work/before.spec.js; git add factory/plans "$TEST" heals
+          git commit -m "$KEY factory run $GITHUB_RUN_ID"
+          git push -f origin "$B"
+          RUNURL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          {
+            echo "Factory run for $KEY: $RUNURL"; echo
+            echo "Plan: factory/plans/$KEY.md"; echo "Generated test: $TEST"; echo
+            echo "## Healed tests"
+            if ls heals/*.diff >/dev/null 2>&1; then
+              echo "Each heal is a claim that the test was wrong. Read the before/after diff."
+              for d in heals/*.diff; do echo; echo "### $d"; echo '```diff'; cat "$d"; echo '```'; done
+            else echo "None. The generated test passed first time."; fi
+          } > work/pr.md
+          gh label create agent-done --color 0e8a16 2>/dev/null || true
+          gh pr create --base main --head "$B" --title "$KEY factory run" --body-file work/pr.md --label agent-done | tee work/pr.url
+      - name: Write back to Jira
+        if: always() && env.CLAIMED == 'yes'
+        run: |
+          PRURL=$(cat work/pr.url 2>/dev/null || echo "no pull request ($RESULT)")
+          python3 - "$KEY" "$RESULT" "$PRURL" <<'PY'
+          import json, os, sys, base64, urllib.request
+          key, result, pr = sys.argv[1:4]
+          a = base64.b64encode(f"{os.environ['JIRA_EMAIL']}:{os.environ['JIRA_API_TOKEN']}".encode()).decode()
+          def call(path, method, body):
+              r = urllib.request.Request(os.environ['JIRA_BASE_URL'] + "/rest/api/3" + path, data=json.dumps(body).encode(), method=method,
+                                         headers={"Authorization": "Basic " + a, "Content-Type": "application/json"})
+              urllib.request.urlopen(r).read()
+          msg = f"Factory bot: {result}. {pr}"
+          call(f"/issue/{key}/comment", "POST", {"body": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": msg}]}]}})
+          if result == "green":
+              call(f"/issue/{key}", "PUT", {"update": {"labels": [{"add": "agent-done"}]}})
+          PY
+      - name: Release the ticket
+        if: always() && env.CLAIMED == 'yes'
+        run: node lock.mjs unlock "$KEY"
