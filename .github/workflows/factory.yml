@@ -43,13 +43,13 @@ jobs:
       - name: Plan
         run: |
           codex exec --dangerously-bypass-approvals-and-sandbox \
-            "Read work/ticket.txt and factory/business-rules.md. Write a short test plan to factory/plans/$KEY.md: the business rule, then a numbered list of 2 to 4 test cases with input and expected result. Change no other file."
+            "Read work/ticket.txt and factory/business-rules.md. Write a short test plan to factory/plans/$KEY.md: the business rule, then a numbered list of 1 to 3 test cases for that ticket rule only, with input and expected result. Ignore other rules in the rules file. Change no other file."
       - name: Generate
         run: |
           TEST="tests/$(echo "$KEY" | tr 'A-Z' 'a-z').test.js"
           echo "TEST=$TEST" >> "$GITHUB_ENV"
           codex exec --dangerously-bypass-approvals-and-sandbox \
-            "Read factory/plans/$KEY.md, app/booking.js and tests/cancel-rule.test.js. Write $TEST in the same plain-node style: one check per plan case, each failing with process.exit(1) and a message that names the rule. Change no other file."
+            "Read factory/plans/$KEY.md, app/booking.js and tests/cancel-rule.test.js. Write $TEST in the same plain-node style: only the plan cases, one check each, each failing with process.exit(1) and a message that names the rule. Change no other file."
       - name: Run and heal (cap 3)
         run: |
           set +e
