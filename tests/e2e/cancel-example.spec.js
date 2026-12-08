@@ -5,5 +5,5 @@ const page_url = 'file://' + path.resolve(__dirname, '../../app/cancel.html');
 
 test('BR-CANCEL-EXAMPLE: the page loads with the booking heading', async ({ page }) => {
   await page.goto(page_url);
-  await expect(page.getByRole('heading', { name: 'Your booking' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your bookings' })).toBeVisible();
 });
