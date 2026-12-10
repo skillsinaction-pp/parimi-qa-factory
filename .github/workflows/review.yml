@@ -1,0 +1,34 @@
+name: review
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  pull-requests: write
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Review the pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_BRANCH: ${{ github.head_ref }}
+        run: |
+          TITLE=$(gh pr view "$PR_URL" --json title -q .title)
+          KEY=$(echo "$TITLE" | grep -oE '^PP-[0-9]+' || true)
+          WANT="factory/$(echo "$KEY" | tr '[:upper:]' '[:lower:]')"
+          CHANGED=$(gh pr diff "$PR_URL" --name-only)
+          FAIL=""
+          [ -n "$KEY" ] || FAIL="$FAIL- the title names no Jira ticket\n"
+          [ "$HEAD_BRANCH" = "$WANT" ] || FAIL="$FAIL- branch $HEAD_BRANCH does not match the ticket\n"
+          echo "$CHANGED" | grep -qE '^(tests/|\.github/workflows/)' || FAIL="$FAIL- no factory output in the diff\n"
+          if [ -n "$FAIL" ]; then
+            printf 'Factory review - changes requested:\n%b' "$FAIL" > body.txt
+            gh pr review "$PR_URL" --request-changes --body-file body.txt
+          else
+            gh pr review "$PR_URL" --approve --body "Factory review: title names $KEY, branch matches, factory output present. Approved."
+          fi
