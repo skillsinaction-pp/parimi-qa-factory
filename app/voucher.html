@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Voucher</title></head>
+<body>
+  <h1>Your voucher</h1>
+  <label for="amount">Amount</label>
+  <input id="amount" type="number" value="100">
+  <label for="member">Member</label>
+  <input id="member" type="checkbox">
+  <button id="go" type="button">Apply</button>
+  <p id="result" role="status"></p>
+  <script>var module = { exports: {} };</script>
+  <script src="voucher.js"></script>
+  <script>
+    var price = module.exports.price;
+    document.getElementById('go').addEventListener('click', function () {
+      var r = price(Number(document.getElementById('amount').value), document.getElementById('member').checked);
+      document.getElementById('result').textContent =
+        r.member ? 'Member price: ' + r.finalPrice : 'Full price: ' + r.finalPrice;
+    });
+  </script>
+</body>
+</html>
