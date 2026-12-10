@@ -1,0 +1,32 @@
+name: report
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  pull-requests: write
+  checks: read
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for the siblings, then report
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          for i in $(seq 1 40); do
+            OUT=$(gh pr checks "$PR" || true)
+            GATE=$(echo "$OUT" | awk '$1=="playwright"{print $2}')
+            LOOP=$(echo "$OUT" | awk '$1=="loop"{print $2}')
+            REV=$(echo "$OUT" | awk '$1=="review"{print $2}')
+            if [ -n "$GATE" ] && [ -n "$LOOP" ] && [ -n "$REV" ] && \
+               ! echo "$GATE$LOOP$REV" | grep -q pending; then break; fi
+            sleep 15
+          done
+          VERDICT=RELEASE
+          [ "$GATE" = pass ] && [ "$REV" = pass ] && [ "$LOOP" = pass ] || VERDICT="HOLD - an open defect blocks the release"
+          gh pr comment "$PR" --body "Factory report - $(gh pr view "$PR" --json title -q .title | grep -o 'PP-[0-9]*')
+          pr-gate: $GATE (the suite)
+          loop: $LOOP (defect watch)
+          review: $REV (the three rules)
+          Verdict: $VERDICT"
