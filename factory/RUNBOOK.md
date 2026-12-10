@@ -10,6 +10,10 @@ How the unattended QA factory runs, and what to do when it does not.
 | qa | pull request to main | Static gates: README, guard.sh, suite shape |
 | loop | pull request to main | Runs the suite, heals up to 3 rounds |
 | jira | pull request to main | Comments the result back on the ticket |
+| pr-gate | pull request to main | Runs the whole Playwright suite |
+| review | pull request to main | Checks ticket, branch and diff, then approves or requests changes |
+| report | pull request to main | Waits for the checks, writes the verdict on the PR |
+| factory-playwright | manual dispatch (ticket input) | The generator: claim, plan, write, heal, open the PR |
 
 lock.mjs: one ticket per run, one run per ticket. A lock older than 2 hours is stale and is reclaimed.
 
@@ -20,6 +24,7 @@ lock.mjs: one ticket per run, one run per ticket. A lock older than 2 hours is s
 | JIRA_BASE_URL | repo secret | site URL | jira.yml |
 | JIRA_EMAIL | repo secret | account email | jira.yml |
 | JIRA_API_TOKEN | repo secret | API token | jira.yml |
+| CODEX_AUTH_JSON | repo secret | Codex login | factory.yml, factory-playwright.yml |
 | GH push token | local git credentials | repo + workflow | you, at push time |
 
 Names only, never values. Rotate tokens on a schedule and on any leak.
