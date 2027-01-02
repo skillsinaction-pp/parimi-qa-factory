@@ -1,5 +1,5 @@
 // drift.mjs - fails loud if the factory shape drifts.
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 const need = [
   '.github/workflows/factory-mini.yml',
   '.github/workflows/factory.yml',
@@ -20,6 +20,11 @@ let bad = 0;
 for (const f of need) {
   if (existsSync(f)) console.log('ok   ' + f);
   else { console.log('MISS ' + f); bad = 1; }
+}
+for (const f of readdirSync('.github/workflows')) {
+  if (!need.includes('.github/workflows/' + f)) {
+    console.log('UNKNOWN .github/workflows/' + f); bad = 1;
+  }
 }
 if (bad) { console.error('DRIFT DETECTED'); process.exit(1); }
 console.log('factory shape intact');
