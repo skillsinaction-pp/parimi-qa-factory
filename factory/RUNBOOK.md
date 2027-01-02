@@ -7,7 +7,7 @@ How the unattended QA factory runs, and what to do when it does not.
 | Workflow | Trigger | What it does |
 |---|---|---|
 | mini-factory | manual dispatch (ticket input) | Runs the loop for one Jira ticket, opens a PR |
-| qa | pull request to main | Static gates: README, guard.sh, suite shape |
+| qa | pull request to main | Static gates: README, drift check |
 | loop | pull request to main | Runs the suite, heals up to 3 rounds |
 | jira | pull request to main | Comments the result back on the ticket |
 | pr-gate | pull request to main | Runs the whole Playwright suite |
@@ -26,6 +26,7 @@ lock.mjs: one ticket per run, one run per ticket. A lock older than 2 hours is s
 | JIRA_API_TOKEN | repo secret | API token | jira.yml |
 | CODEX_AUTH_JSON | repo secret | Codex login | factory.yml, factory-playwright.yml |
 | GH push token | local git credentials | repo + workflow | you, at push time |
+| GITHUB_TOKEN | built in | per run | every workflow |
 
 Names only, never values. Rotate tokens on a schedule and on any leak.
 
